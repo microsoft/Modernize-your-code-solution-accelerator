@@ -309,7 +309,7 @@ pwsh -File .\scripts\configure_auth.ps1
 
 This discovers the deployment using the selected azd environment, creates/reuses
 the registrations, and saves IDs for future provisioning. In Bash terminals,
-use `pwsh -File scripts/configure_auth.ps1` (PowerShell 7 required).
+use `bash scripts/configure_auth.sh` (PowerShell 7 required).
  
 1. You can run the ACR build and push script from the project root. Use the appropriate command for your shell:
  

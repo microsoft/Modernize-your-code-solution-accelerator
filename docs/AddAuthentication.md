@@ -75,8 +75,17 @@ frontend hostname changes. Verify traffic targets the new secured revisions.
 For Bash terminals with PowerShell 7 installed:
 
 ```bash
-pwsh -File scripts/configure_auth.ps1
+bash scripts/configure_auth.sh
 bash scripts/build_and_push_images.sh
+```
+
+The Bash launcher uses the same PowerShell implementation and selected azd
+environment. It forwards all PowerShell parameters unchanged. Without an azd
+environment, use:
+
+```bash
+bash scripts/configure_auth.sh -ResourceGroupName "<resource group>" -SkipAzdPersistence
+bash scripts/build_and_push_images.sh "<resource group>"
 ```
 
 ### Local development
