@@ -27,11 +27,16 @@ class ConnectionManager:
 
     def add_connection(self, batch_id, connection):
         """Add a new connection."""
-        self.connections[batch_id] = connection
-
-    def remove_connection(self, batch_id):
-        """Remove a connection."""
         if batch_id in self.connections:
+            return False
+        self.connections[batch_id] = connection
+        return True
+
+    def remove_connection(self, batch_id, connection=None):
+        """Remove a connection."""
+        if batch_id in self.connections and (
+            connection is None or self.connections[batch_id] is connection
+        ):
             del self.connections[batch_id]
 
     def get_connection(self, batch_id):
@@ -73,9 +78,9 @@ async def close_connection(batch_id):
     """Remove a connection."""
     connection = app_connection_manager.get_connection(batch_id)
     if connection:
-        asyncio.run_coroutine_threadsafe(connection.close(), asyncio.get_event_loop())
+        app_connection_manager.remove_connection(batch_id, connection)
+        await connection.close()
         logger.info("Connection closed for batch ID: %s", batch_id)
     else:
         logger.warning("No connection found for batch ID: %s", batch_id)
-    app_connection_manager.remove_connection(batch_id)
     logger.info("Connection removed for batch ID: %s", batch_id)

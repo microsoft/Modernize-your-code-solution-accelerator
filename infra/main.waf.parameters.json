@@ -2,6 +2,9 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
   "contentVersion": "1.0.0.0",
   "parameters": {
+    "entraTenantId": { "value": "${AZURE_ENV_ENTRA_TENANT_ID=}" },
+    "entraApiClientId": { "value": "${AZURE_ENV_ENTRA_API_CLIENT_ID=}" },
+    "entraSpaClientId": { "value": "${AZURE_ENV_ENTRA_SPA_CLIENT_ID=}" },
     "solutionName": {
       "value": "${AZURE_ENV_NAME}"
     },

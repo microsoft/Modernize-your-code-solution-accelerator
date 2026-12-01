@@ -42,6 +42,8 @@ hooks:
     windows:
       run: |
         Write-Host "===== Provisioning Complete =====" -ForegroundColor Green
+        Write-Host "=> Configure Entra registrations and Container App authentication (no manual client IDs):" -ForegroundColor Yellow
+        Write-Host "  pwsh -File .\scripts\configure_auth.ps1" -ForegroundColor Cyan
         Write-Host "=> Next step: build and push container images to the dedicated ACR (remote build):" -ForegroundColor Yellow
         
         # Check if running from bash/MINGW64 terminal
@@ -62,6 +64,8 @@ hooks:
     posix:
       run: |
         echo "===== Provisioning Complete ====="
+        echo "=> Configure Entra registrations and Container App authentication (requires PowerShell 7):"
+        echo "  pwsh -File scripts/configure_auth.ps1"
         echo "=> Next step: build and push container images to the dedicated ACR (remote build):"
         echo "  bash scripts/build_and_push_images.sh"
         echo ""

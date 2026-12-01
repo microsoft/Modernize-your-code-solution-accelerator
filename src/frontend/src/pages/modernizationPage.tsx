@@ -361,7 +361,7 @@ interface FileItem {
 const fetchFileFromAPI = async (fileId: string): Promise<any> => {
   const apiUrl = getApiUrl();
   try {
-    const response = await fetch(`${apiUrl}/file/${fileId}`, { headers: headerBuilder({}) });
+    const response = await fetch(`${apiUrl}/file/${fileId}`, { headers: await headerBuilder({}) });
     if (!response.ok) {
       throw new Error(`Failed to fetch file: ${response.statusText}`);
     }
@@ -376,7 +376,7 @@ const fetchFileFromAPI = async (fileId: string): Promise<any> => {
 const fetchBatchSummary = async (batchId: string): Promise<any> => {
   try {
     const apiUrl = getApiUrl();
-    const response = await fetch(`${apiUrl}/batch-summary/${batchId}`, { headers: headerBuilder({}) });
+    const response = await fetch(`${apiUrl}/batch-summary/${batchId}`, { headers: await headerBuilder({}) });
     if (!response.ok) {
       throw new Error(`Failed to fetch batch data: ${response.statusText}`);
     }
@@ -610,7 +610,7 @@ const ModernizationPage = () => {
     if (batchId) {
       try {
         const apiUrl = getApiUrl();
-        const response = await fetch(`${apiUrl}/download/${batchId}?batch_id=${batchId}`, { headers: headerBuilder({}) });
+        const response = await fetch(`${apiUrl}/download/${batchId}?batch_id=${batchId}`, { headers: await headerBuilder({}) });
 
         if (!response.ok) {
           throw new Error("Failed to download file");
@@ -780,7 +780,9 @@ const ModernizationPage = () => {
   useEffect(() => {
     if (batchId?.length === 36) {
       console.log(`Connecting to WebSocket with batchId: ${batchId}`);
-      webSocketService.connect(batchId);
+      webSocketService.connect(batchId).catch(error => {
+        console.error('WebSocket authentication failed:', error);
+      });
 
       const onOpen = () => console.log('WebSocket connection established');
       webSocketService.on('open', onOpen);

@@ -1,5 +1,6 @@
 // msalConfig.ts
 import { Configuration, LogLevel } from '@azure/msal-browser';
+import { getApiScopes } from '../api/config';
 
 export const createMsalConfig = (configData: any): Configuration => ({
   auth: {
@@ -26,7 +27,7 @@ export const createMsalConfig = (configData: any): Configuration => ({
 });
 
 export const loginRequest = {
-    scopes: ["user.read"],  // Define the scope you need
+    get scopes() { return getApiScopes(); },
 };
 
 export const graphConfig = {
@@ -34,5 +35,5 @@ export const graphConfig = {
 };
 
 export const tokenRequest = {
-    scopes: [],
+    get scopes() { return getApiScopes(); },
 }

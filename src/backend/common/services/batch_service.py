@@ -47,11 +47,15 @@ class BatchService:
 
         return {"file": file}
 
-    async def get_file_report(self, file_id: str) -> Optional[Dict]:
+    async def get_file_report(self, file_id: str, user_id: str) -> Optional[Dict]:
         """Retrieve file logs."""
         file = await self.database.get_file(file_id)
+        if not file:
+            return None
         file_record = FileRecord.fromdb(file)
-        batch = await self.database.get_batch_from_id(str(file_record.batch_id))
+        batch = await self.database.get_batch(user_id, str(file_record.batch_id))
+        if not batch:
+            return None
         batch_record = BatchRecord.fromdb(batch)
 
         logs = await self.database.get_file_logs(file_id)
@@ -100,8 +104,10 @@ class BatchService:
 
         return translated_content
 
-    async def get_batch_for_zip(self, batch_id: str) -> List[Tuple[str, str]]:
+    async def get_batch_for_zip(self, batch_id: str, user_id: str) -> List[Tuple[str, str]]:
         """Retrieve batch details including files in a single zip archive."""
+        if not await self.database.get_batch(user_id, batch_id):
+            raise HTTPException(status_code=404, detail="Batch not found")
         files = []
         try:
             files_meta = await self.database.get_batch_files(batch_id)
@@ -127,10 +133,9 @@ class BatchService:
     async def get_batch_summary(self, batch_id: str, user_id: str) -> Optional[Dict]:
         """Retrieve file logs."""
         try:
-            try:
-                batch = await self.database.get_batch(user_id, batch_id)
-            except Exception as e:
-                self.logger.error(f"Error retrieving batch information: {str(e)}")
+            batch = await self.database.get_batch(user_id, batch_id)
+            if not batch:
+                return None
             try:
                 batch_record = BatchRecord.fromdb(batch)
             except Exception as e:
@@ -192,6 +197,8 @@ class BatchService:
                 return None
             file_record = FileRecord.fromdb(file)
             batch_id = str(file_record.batch_id)
+            if not await self.database.get_batch(user_id, batch_id):
+                return None
             # Delete file from storage
             blob_path = file_record.blob_path
             deleted = await storage.delete_file(blob_path)
@@ -346,7 +353,7 @@ class BatchService:
             batch = await self.database.get_batch(user_id, batch_id)
             self.logger.info(f"Batch for delete: {batch}")
             if not batch:
-                return {"message": "Batch not found"}
+                raise HTTPException(status_code=404, detail="Batch not found")
 
             files = await self.database.get_batch_files(batch_id)
             if not files:
@@ -551,57 +558,26 @@ class BatchService:
         return await self.database.get_batch_from_id(batch_id)
 
     async def delete_all_from_storage_cosmos(self, user_id: str):
-        """Delete a all files from storage, remove its database entry, logs."""
-        try:
-            # Ensure storage is available
-            storage = await BlobStorageFactory.get_storage()
-            if not storage:
-                raise RuntimeError("Storage service not initialized")
-
-            # List all the storage files
-            liststoragefiles = await storage.list_files()
-            for storage_file in liststoragefiles:
-                blob_path = storage_file["name"]
-
-                deleted = await storage.delete_file(blob_path)
-
-                if not deleted:
-                    raise RuntimeError("Failed to delete file from storage")
-
-                # Get the file id
-                file_id = blob_path.split("/")[2]
-                # Fetch file entry
-                file_entry = await self.database.get_file(file_id)
-                if not file_entry:
-                    self.logger.info(f"File not found: {file_id}")
-                else:
-                    if file_entry["translated_path"]:
-                        await storage.delete_file(file_entry["translated_path"])
-
-                    # Delete file and log entry from database
-                    await self.database.delete_file(user_id, file_id)
-
-            # Get all batches
-            alluserbatches = await self.get_all_batches(user_id)
-            try:
-                for userbatch in alluserbatches:
-                    batch_id = userbatch["batch_id"]
-                    await self.database.delete_batch(user_id, batch_id)
-
-                return {"message": "All user data deleted successfully"}
-
-            except Exception as e:
-                self.logger.error(
-                    f"Error occurred while deleting the batch with ID: {batch_id}",
-                    error=str(e),
-                )
-                raise RuntimeError("Delete batch operation failed") from e
-
-        except (RuntimeError, ValueError, IOError) as e:
-            self.logger.error(
-                "Error occured while deleting all the Batches/Files/Logs", error=str(e)
-            )
-            raise RuntimeError("Delete all operation failed") from e
+        """Delete only records and blobs belonging to the caller's batches."""
+        storage = await BlobStorageFactory.get_storage()
+        if not storage:
+            raise RuntimeError("Storage service not initialized")
+        for batch in await self.get_all_batches(user_id):
+            batch_id = batch["batch_id"]
+            if not await self.database.get_batch(user_id, batch_id):
+                raise HTTPException(status_code=404, detail="Batch not found")
+            for file in await self.database.get_batch_files(batch_id):
+                prefix = f"{user_id}/{batch_id}/{file['file_id']}/"
+                paths = {file["blob_path"], file.get("translated_path")} - {None, ""}
+                if any(not path.startswith(prefix) for path in paths):
+                    self.logger.error("Refusing to delete a blob outside its owned file path")
+                    raise RuntimeError("Invalid file storage ownership")
+                for path in paths:
+                    if not await storage.delete_file(path):
+                        raise RuntimeError("Failed to delete file from storage")
+                await self.database.delete_file(user_id, file["file_id"])
+            await self.database.delete_batch(user_id, batch_id)
+        return {"message": "All user data deleted successfully"}
 
     async def get_batch_history(
         self, user_id: str, limit: Optional[int] = None, offset: int = 0

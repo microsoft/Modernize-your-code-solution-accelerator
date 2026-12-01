@@ -18,7 +18,10 @@ Ensure you have a **Deployed Infrastructure** - A successful Modernize your code
 
 2. **Add App Authentication**
    
-    If you chose to enable authentication for the deployment, follow the steps in [App Authentication](./AddAuthentication.md)
+    Configure required backend and frontend authentication using
+    [App Authentication](./AddAuthentication.md). The setup script creates/reuses
+    registrations and configures tenant/client IDs and the frontend API scope.
+    Frontend-only sign-in is not sufficient.
 
 ## Running the application
 

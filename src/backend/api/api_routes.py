@@ -7,7 +7,7 @@ import zipfile
 from typing import Optional
 
 # Local application
-from api.auth.auth_utils import get_authenticated_user
+from api.auth.auth_utils import authenticate_token, get_authenticated_user
 from api.event_utils import track_event_if_configured
 from api.status_updates import app_connection_manager, close_connection
 
@@ -17,6 +17,7 @@ from common.services.batch_service import BatchService
 
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     Form,
     HTTPException,
@@ -26,13 +27,21 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import Response
+from starlette.requests import HTTPConnection
 
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from sql_agents.process_batch import process_batch_async
 
-router = APIRouter()
+def require_http_auth(connection: HTTPConnection):
+    if connection.scope["type"] == "http":
+        return get_authenticated_user(connection)
+    # WebSocket authentication is checked before accepting the handshake.
+    return None
+
+
+router = APIRouter(dependencies=[Depends(require_http_auth)])
 logger = AppLogger("APIRoutes")
 
 
@@ -93,8 +102,15 @@ async def start_processing(request: Request):
     """
     batch_id = None
     try:
+        authenticated_user = get_authenticated_user(request)
         payload = await request.json()
         batch_id = payload.get("batch_id")
+        batch_service = BatchService()
+        await batch_service.initialize_database()
+        if not batch_id or not batch_service.is_valid_uuid(batch_id):
+            raise HTTPException(status_code=400, detail="Invalid batch_id format")
+        if not await batch_service.get_batch(batch_id, authenticated_user.user_principal_id):
+            raise HTTPException(status_code=404, detail="Batch not found")
         translate_from = payload.get("translate_from")
         translate_to = payload.get("translate_to")
         set_span_attributes(batch_id=batch_id)
@@ -113,6 +129,8 @@ async def start_processing(request: Request):
             "status": "Processing completed",
             "message": "Files processed",
         }
+    except HTTPException:
+        raise
     except Exception as e:
         event_data = {"error": str(e)}
         if batch_id is not None:
@@ -128,7 +146,7 @@ async def start_processing(request: Request):
     description="Download all files associated with an upload ID as a ZIP archive",
     response_description="ZIP file containing all processed files",
 )
-async def download_files(batch_id: str):
+async def download_files(request: Request, batch_id: str):
     """
     Download files as ZIP.
     ---
@@ -159,11 +177,16 @@ async def download_files(batch_id: str):
               example: Batch not found
     """
     # call batch_service get_batch_for_zip to get all files for batch_id
+    authenticated_user = get_authenticated_user(request)
     batch_service = BatchService()
     await batch_service.initialize_database()
     set_span_attributes(batch_id=batch_id)
 
-    file_data = await batch_service.get_batch_for_zip(batch_id)
+    if not batch_service.is_valid_uuid(batch_id):
+        raise HTTPException(status_code=400, detail="Invalid batch_id format")
+    file_data = await batch_service.get_batch_for_zip(
+        batch_id, authenticated_user.user_principal_id
+    )
     if not file_data:
         track_event_if_configured("DownloadBatchNotFound", {"batch_id": batch_id})
         raise HTTPException(status_code=404, detail="Batch not found")
@@ -256,6 +279,11 @@ async def batch_status_updates(
         description: Internal server error
     """
     try:
+        protocols = websocket.scope.get("subprotocols", [])
+        if len(protocols) != 2 or protocols[0] != "access_token":
+            await websocket.close(code=4401, reason="Access token required")
+            return
+        authenticated_user = await asyncio.to_thread(authenticate_token, protocols[1])
         batch_service = BatchService()
         await batch_service.initialize_database()
         # Validate batch_id format
@@ -264,11 +292,16 @@ async def batch_status_updates(
             await websocket.close(code=4002, reason="Invalid batch_id format")
             return
 
-        # Accept WebSocket connection
-        await websocket.accept()
-
-        # Add to the connection manager for backend updates
-        app_connection_manager.add_connection(batch_id, websocket)
+        if not await batch_service.get_batch(batch_id, authenticated_user.user_principal_id):
+            await websocket.close(code=4404, reason="Batch not found")
+            return
+        if app_connection_manager.get_connection(batch_id) is not None:
+            await websocket.close(code=4409, reason="Batch connection already exists")
+            return
+        await websocket.accept(subprotocol="access_token")
+        if not app_connection_manager.add_connection(batch_id, websocket):
+            await websocket.close(code=4409, reason="Batch connection already exists")
+            return
         track_event_if_configured("WebSocketConnectionAccepted", {"batch_id": batch_id})
 
         # Keep the connection open - FastAPI will close the connection if this returns
@@ -284,11 +317,14 @@ async def batch_status_updates(
     except WebSocketDisconnect:
         track_event_if_configured("WebSocketDisconnect", {"batch_id": batch_id})
         logger.info(f"Client disconnected from batch {batch_id}")
-        await close_connection(batch_id)
+    except HTTPException as e:
+        await websocket.close(code=4401 if e.status_code == 401 else 1011, reason=e.detail)
     except Exception as e:
         record_exception_to_trace(e)
         logger.error("Error in WebSocket connection", error=str(e), batch_id=batch_id)
-        await close_connection(batch_id)
+        await websocket.close(code=1011, reason="WebSocket connection failed")
+    finally:
+        app_connection_manager.remove_connection(batch_id, websocket)
 
 
 @router.get("/batch-story/{batch_id}")
@@ -693,7 +729,7 @@ async def get_file_details(request: Request, file_id: str):
             raise HTTPException(status_code=400, detail="Invalid file_id format")
 
         # Fetch file details
-        file_data = await batch_service.get_file_report(file_id)
+        file_data = await batch_service.get_file_report(file_id, user_id)
         if not file_data:
             track_event_if_configured("FileNotFound", {"file_id": file_id, "user_id": user_id})
             raise HTTPException(status_code=404, detail="File not found")

@@ -4,6 +4,10 @@ This guide provides comprehensive instructions for setting up the Modernize your
 
 ## Important Setup Notes
 
+Authentication is required locally. Configure backend `ENTRA_TENANT_ID` and
+`ENTRA_API_CLIENT_ID`, plus frontend API-scope/MSAL settings using
+[Add Authentication](AddAuthentication.md). There is no sample-user fallback.
+
 ### Multi-Service Architecture
 
 This application consists of **two separate services** that run independently:
@@ -404,21 +408,20 @@ Edit the `.env` file with your Azure AD configuration:
 
 ```bash
 # Required: Your Azure AD app registration client ID
-VITE_APP_WEB_CLIENT_ID=your-client-id-here
+VITE_APP_MSAL_AUTH_CLIENTID=your-spa-client-id-here
 
 # Required: Your Azure AD tenant authority
-VITE_APP_WEB_AUTHORITY=https://login.microsoftonline.com/your-tenant-id
+VITE_APP_MSAL_AUTH_AUTHORITY=https://login.microsoftonline.com/your-tenant-id
 
 # Optional: Redirect URLs (defaults to current origin)
-VITE_APP_REDIRECT_URL=http://localhost:5173
-VITE_APP_POST_REDIRECT_URL=http://localhost:5173
+VITE_APP_MSAL_REDIRECT_URL=http://localhost:5173
+VITE_APP_MSAL_POST_REDIRECT_URL=http://localhost:5173
 
 # Required: Scopes for login and token acquisition
-VITE_APP_WEB_SCOPE=User.Read
-VITE_APP_API_SCOPE=User.Read
+VITE_APP_API_SCOPE=api://your-api-client-id/access_as_user
 
 # API URL
-VITE_API_URL=http://localhost:8000/api
+VITE_API_URL=http://localhost:8000
 ```
 
 > **⚠️ Important Authentication Setup Notes:**
@@ -432,9 +435,8 @@ VITE_API_URL=http://localhost:8000/api
 >    - Under **Authentication**, add a platform:
 >      - Select **Single-page application (SPA)**
 >      - Add redirect URI: `http://localhost:5173`
->    - Enable **Implicit grant and hybrid flows**:
->      - ✅ Check **Access tokens**
->      - ✅ Check **ID tokens**
+>    - Leave implicit grants disabled; MSAL uses PKCE.
+>    - Grant the SPA the backend API's delegated `access_as_user` permission.
 >    - Click **Save**
 >
 > 3. **Restart Required:**

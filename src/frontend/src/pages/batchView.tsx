@@ -91,7 +91,7 @@ const BatchStoryPage = () => {
         setDataLoaded(false);
         const apiUrl = getApiUrl();
 
-        const response = await fetch(`${apiUrl}/batch-summary/${batchId}`, { headers: headerBuilder({}) });
+        const response = await fetch(`${apiUrl}/batch-summary/${batchId}`, { headers: await headerBuilder({}) });
 
         if (!response.ok) {
           throw new Error(`Failed to fetch batch data: ${response.statusText}`);
@@ -187,7 +187,7 @@ const BatchStoryPage = () => {
       try {
         setFileLoading(true);
         const apiUrl = getApiUrl();
-        const response = await fetch(`${apiUrl}/file/${selectedFileId}`, { headers: headerBuilder({}) });
+        const response = await fetch(`${apiUrl}/file/${selectedFileId}`, { headers: await headerBuilder({}) });
         if (!response.ok) {
           throw new Error(`Failed to fetch file content: ${response.statusText}`);
         }
@@ -457,7 +457,7 @@ const BatchStoryPage = () => {
     if (batchId) {
       try {
         const apiUrl = getApiUrl();
-        const response = await fetch(`${apiUrl}/download/${uploadId}?batch_id=${batchId}`, { headers: headerBuilder({}) });
+        const response = await fetch(`${apiUrl}/download/${uploadId}?batch_id=${batchId}`, { headers: await headerBuilder({}) });
 
         if (!response.ok) {
           throw new Error("Failed to download file");

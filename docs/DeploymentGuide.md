@@ -10,6 +10,13 @@ This guide walks you through deploying the Modernize Your Code Solution Accelera
 
 ## Step 1: Prerequisites & Setup
 
+**Authentication is required for both deployment types.** After provisioning, run
+`pwsh -File scripts/configure_auth.ps1` to create/reuse Entra registrations and
+configure both Container Apps automatically. No manual client IDs are required.
+PowerShell 7 and Entra application-management permissions are needed; see
+[App Authentication Configuration](./AddAuthentication.md). The patched backend
+fails closed until configured; frontend-only sign-in is not sufficient.
+
 ### 1.1 Azure Account Requirements
 
 Ensure you have access to an [Azure subscription](https://azure.microsoft.com/free/) with the following permissions:
@@ -292,6 +299,17 @@ azd up
 
 ## Step 5: Build and Push Container Images
 ### 5.1 Run Image Build Script
+
+First configure authentication from the repository root:
+
+```powershell
+az login
+pwsh -File .\scripts\configure_auth.ps1
+```
+
+This discovers the deployment using the selected azd environment, creates/reuses
+the registrations, and saves IDs for future provisioning. In Bash terminals,
+use `pwsh -File scripts/configure_auth.ps1` (PowerShell 7 required).
  
 1. You can run the ACR build and push script from the project root. Use the appropriate command for your shell:
  
@@ -323,7 +341,8 @@ After successful deployment:
 
 **This step is mandatory for application access:**
 
-1. Follow [App Authentication Configuration](./AddAuthentication.md)
+1. Confirm the setup script in Step 5.1 completed successfully. For an existing
+   deployment or manual setup, follow [App Authentication Configuration](./AddAuthentication.md).
 2. Wait up to 10 minutes for authentication changes to take effect
 
 ### 6.2 Verify Deployment
