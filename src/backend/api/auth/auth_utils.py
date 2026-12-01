@@ -8,8 +8,11 @@ from typing import Dict
 from uuid import UUID
 
 from fastapi import HTTPException
+
 from jose import JWTError, jwt
+
 import requests
+
 from starlette.requests import HTTPConnection
 
 logger = logging.getLogger(__name__)

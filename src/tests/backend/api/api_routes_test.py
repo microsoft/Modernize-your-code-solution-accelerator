@@ -105,7 +105,7 @@ class TestStartProcessing:
     """Tests for start_processing endpoint."""
 
     @pytest.mark.asyncio
-    async def test_start_processing_success(self, mock_process_batch, mock_close_connection, mock_track_event):
+    async def test_start_processing_success(self, mock_process_batch, mock_close_connection, mock_track_event, mock_auth_user, mock_batch_service):
         """Test successful processing start."""
         batch_id = str(uuid.uuid4())
         mock_request = AsyncMock()
@@ -123,7 +123,7 @@ class TestStartProcessing:
         mock_close_connection.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_start_processing_exception(self, mock_process_batch, mock_track_event):
+    async def test_start_processing_exception(self, mock_process_batch, mock_track_event, mock_auth_user, mock_batch_service):
         """Test processing start with exception."""
         mock_request = AsyncMock()
         mock_request.json = AsyncMock(return_value={
@@ -139,7 +139,7 @@ class TestStartProcessing:
             assert exc_info.value.status_code == 500
 
     @pytest.mark.asyncio
-    async def test_start_processing_json_parse_error(self, mock_track_event):
+    async def test_start_processing_json_parse_error(self, mock_track_event, mock_auth_user):
         """Test processing start when request.json() raises before batch_id is assigned."""
         mock_request = AsyncMock()
         mock_request.json = AsyncMock(side_effect=Exception("Invalid JSON"))
@@ -159,7 +159,7 @@ class TestDownloadFiles:
     """Tests for download_files endpoint."""
 
     @pytest.mark.asyncio
-    async def test_download_files_success(self, mock_batch_service, mock_track_event):
+    async def test_download_files_success(self, mock_batch_service, mock_track_event, mock_auth_user):
         """Test successful file download."""
         batch_id = str(uuid.uuid4())
         mock_batch_service.get_batch_for_zip.return_value = [
@@ -167,23 +167,23 @@ class TestDownloadFiles:
             ("file2", "INSERT INTO test VALUES (1)")
         ]
 
-        response = await download_files(batch_id)
+        response = await download_files(MagicMock(), batch_id)
 
         assert response.media_type == "application/zip"
         assert "Content-Disposition" in response.headers
 
     @pytest.mark.asyncio
-    async def test_download_files_not_found(self, mock_batch_service, mock_track_event):
+    async def test_download_files_not_found(self, mock_batch_service, mock_track_event, mock_auth_user):
         """Test download when batch not found."""
         batch_id = str(uuid.uuid4())
         mock_batch_service.get_batch_for_zip.return_value = None
 
         with pytest.raises(HTTPException) as exc_info:
-            await download_files(batch_id)
+            await download_files(MagicMock(), batch_id)
         assert exc_info.value.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_download_files_empty_content(self, mock_batch_service, mock_track_event):
+    async def test_download_files_empty_content(self, mock_batch_service, mock_track_event, mock_auth_user):
         """Test download with empty file content."""
         batch_id = str(uuid.uuid4())
         mock_batch_service.get_batch_for_zip.return_value = [
@@ -191,7 +191,7 @@ class TestDownloadFiles:
             ("file2.sql", "SELECT * FROM test")
         ]
 
-        response = await download_files(batch_id)
+        response = await download_files(MagicMock(), batch_id)
         assert response.media_type == "application/zip"
 
 

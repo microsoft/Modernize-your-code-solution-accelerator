@@ -27,12 +27,14 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import Response
-from starlette.requests import HTTPConnection
 
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from sql_agents.process_batch import process_batch_async
+
+from starlette.requests import HTTPConnection
+
 
 def require_http_auth(connection: HTTPConnection):
     if connection.scope["type"] == "http":

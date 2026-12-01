@@ -66,6 +66,15 @@ class TestConnectionManager:
 
         assert result is None
 
+    def test_replacement_and_stale_cleanup_preserve_owner(self):
+        manager = ConnectionManager()
+        owner = MagicMock()
+        other = MagicMock()
+        assert manager.add_connection("batch-1", owner)
+        assert not manager.add_connection("batch-1", other)
+        manager.remove_connection("batch-1", other)
+        assert manager.get_connection("batch-1") is owner
+
 
 class TestSendStatusUpdateAsync:
     """Tests for send_status_update_async function."""
@@ -142,16 +151,13 @@ class TestCloseConnection:
     @pytest.mark.asyncio
     async def test_close_connection_with_connection(self):
         """Test closing a connection that exists."""
-        mock_websocket = MagicMock()
-        mock_loop = MagicMock()
+        mock_websocket = AsyncMock()
 
         with patch.object(app_connection_manager, 'get_connection', return_value=mock_websocket):
             with patch.object(app_connection_manager, 'remove_connection') as mock_remove:
-                with patch('asyncio.get_event_loop', return_value=mock_loop):
-                    with patch('asyncio.run_coroutine_threadsafe'):
-                        await close_connection("batch-1")
-
-                        mock_remove.assert_called_once_with("batch-1")
+                await close_connection("batch-1")
+                mock_remove.assert_called_once_with("batch-1", mock_websocket)
+                mock_websocket.close.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_close_connection_no_connection(self):
@@ -160,5 +166,4 @@ class TestCloseConnection:
             with patch.object(app_connection_manager, 'remove_connection') as mock_remove:
                 await close_connection("batch-1")
 
-                # Should still call remove_connection
-                mock_remove.assert_called_once_with("batch-1")
+                mock_remove.assert_not_called()

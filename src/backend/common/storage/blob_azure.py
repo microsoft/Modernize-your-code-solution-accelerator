@@ -1,5 +1,6 @@
 from typing import Any, BinaryIO, Dict, Optional
 
+from azure.core.exceptions import ResourceNotFoundError
 from azure.storage.blob import BlobServiceClient
 
 from common.config.config import app_config
@@ -103,6 +104,8 @@ class AzureBlobStorage(BlobStorageBase):
             return True
 
         except Exception as e:
+            if isinstance(e, ResourceNotFoundError) and getattr(e, "error_code", None) == "BlobNotFound":
+                return True
             self.logger.error(
                 "Failed to delete file", error=str(e), blob_path=blob_path
             )

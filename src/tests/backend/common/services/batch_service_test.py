@@ -93,14 +93,15 @@ async def test_get_file_report_success(mock_batch_fromdb, mock_file_fromdb, mock
     mock_logs = [{"log": "log1"}]
     mock_translated = "translated content"
     service.database.get_file.return_value = mock_file
-    service.database.get_batch_from_id.return_value = mock_batch
+    service.database.get_batch.return_value = mock_batch
     service.database.get_file_logs.return_value = mock_logs
     mock_file_fromdb.return_value = MagicMock(dict=lambda: mock_file, batch_id=mock_file["batch_id"], translated_path="some/path")
     mock_batch_fromdb.return_value = MagicMock(dict=lambda: mock_batch)
     mock_storage = AsyncMock()
     mock_storage.get_file.return_value = mock_translated
     mock_get_storage.return_value = mock_storage
-    result = await service.get_file_report(file_id)
+    result = await service.get_file_report(file_id, "user1")
+    service.database.get_batch.assert_awaited_once_with("user1", str(mock_file["batch_id"]))
     assert result["file"] == mock_file
     assert result["batch"] == mock_batch
     assert result["logs"] == mock_logs
@@ -132,15 +133,46 @@ async def test_get_file_translated_error(mock_get_storage, service):
 @pytest.mark.asyncio
 async def test_get_batch_for_zip(service):
     service.database = AsyncMock()
+    service.database.get_batch.return_value = {"user_id": "user1", "batch_id": "batch1"}
     service.get_file_translated = AsyncMock(return_value="file-content")
     service.database.get_batch_files.return_value = [
         {"original_name": "doc1.txt", "translated_path": "path1"},
         {"original_name": "doc2.txt", "translated_path": "path2"},
     ]
-    result = await service.get_batch_for_zip("batch1")
+    result = await service.get_batch_for_zip("batch1", "user1")
+    service.database.get_batch.assert_awaited_once_with("user1", "batch1")
     assert len(result) == 2
     assert result[0][0] == "rslt_doc1.txt"
     assert result[0][1] == "file-content"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["zip", "summary", "report", "delete_file"])
+async def test_foreign_resources_are_not_read_or_deleted(service, operation):
+    service.database = AsyncMock()
+    service.database.get_batch.return_value = None
+    service.database.get_file.return_value = {
+        "file_id": str(uuid4()), "batch_id": str(uuid4()),
+    }
+    with patch("common.models.api.FileRecord.fromdb") as file_record, patch(
+        "common.storage.blob_factory.BlobStorageFactory.get_storage", new_callable=AsyncMock
+    ) as storage:
+        file_record.return_value.batch_id = service.database.get_file.return_value["batch_id"]
+        if operation == "zip":
+            with pytest.raises(HTTPException) as error:
+                await service.get_batch_for_zip("victim-batch", "attacker")
+            assert error.value.status_code == 404
+        elif operation == "summary":
+            assert await service.get_batch_summary("victim-batch", "attacker") is None
+        elif operation == "report":
+            assert await service.get_file_report("victim-file", "attacker") is None
+        else:
+            assert await service.delete_file("victim-file", "attacker") is None
+        service.database.get_batch_files.assert_not_awaited()
+        service.database.get_file_logs.assert_not_awaited()
+        service.database.delete_file.assert_not_awaited()
+        storage.return_value.get_file.assert_not_awaited()
+        storage.return_value.delete_file.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -167,9 +199,11 @@ async def test_get_batch_summary_success(mock_batch_fromdb, service):
 @pytest.mark.asyncio
 async def test_batch_zip_with_no_files(service):
     service.database = AsyncMock()
+    service.database.get_batch.return_value = {"user_id": "user1", "batch_id": "batch_empty"}
     service.database.get_batch_files.return_value = []
     service.get_file_translated = AsyncMock()
-    result = await service.get_batch_for_zip("batch_empty")
+    result = await service.get_batch_for_zip("batch_empty", "user1")
+    service.database.get_batch.assert_awaited_once_with("user1", "batch_empty")
     assert result == []
 
 
@@ -533,18 +567,66 @@ async def test_delete_all_from_storage_cosmos_success():
     file_id = str(uuid4())
     batch_id = str(uuid4())
     mock_file = {
-        "translated_path": "translated/path"
+        "file_id": file_id,
+        "blob_path": f"{user_id}/{batch_id}/{file_id}/file.txt",
+        "translated_path": f"{user_id}/{batch_id}/{file_id}/translated.txt",
     }
 
     service.get_all_batches = AsyncMock(return_value=[{"batch_id": batch_id}])
-    service.database.get_file.return_value = mock_file
-    service.database.list_files = AsyncMock(return_value=[{"name": f"user/{batch_id}/{file_id}/file.txt"}])
+    service.database.get_batch_files.return_value = [mock_file]
 
     with patch("common.storage.blob_factory.BlobStorageFactory.get_storage", new_callable=AsyncMock) as mock_storage:
         mock_storage.return_value.list_files.return_value = [{"name": f"user/{batch_id}/{file_id}/file.txt"}]
         mock_storage.return_value.delete_file.return_value = True
         result = await service.delete_all_from_storage_cosmos(user_id)
         assert result["message"] == "All user data deleted successfully"
+        mock_storage.return_value.list_files.assert_not_called()
+        assert {call.args[0] for call in mock_storage.return_value.delete_file.call_args_list} == {
+            mock_file["blob_path"], mock_file["translated_path"],
+        }
+        service.database.delete_file.assert_awaited_once_with(user_id, file_id)
+
+
+@pytest.mark.asyncio
+async def test_delete_all_preserves_other_users_data():
+    service = BatchService()
+    service.database = AsyncMock()
+    files = {
+        "owner-batch": [{"file_id": "owner-file", "blob_path": "owner/owner-batch/owner-file/source.sql"}],
+        "victim-batch": [{"file_id": "victim-file", "blob_path": "victim/victim-batch/victim-file/source.sql"}],
+    }
+    blobs = {file["blob_path"] for batch_files in files.values() for file in batch_files}
+    service.database.get_user_batches.return_value = [{"batch_id": "owner-batch"}]
+    service.database.get_batch.side_effect = lambda user, batch: {"user_id": user} if (user, batch) == ("owner", "owner-batch") else None
+    service.database.get_batch_files.side_effect = lambda batch: files[batch]
+
+    async def delete_blob(path):
+        blobs.remove(path)
+        return True
+
+    with patch("common.storage.blob_factory.BlobStorageFactory.get_storage", new_callable=AsyncMock) as storage:
+        storage.return_value.delete_file.side_effect = delete_blob
+        await service.delete_all_from_storage_cosmos("owner")
+        storage.return_value.list_files.assert_not_called()
+    assert blobs == {"victim/victim-batch/victim-file/source.sql"}
+    service.database.delete_file.assert_awaited_once_with("owner", "owner-file")
+    service.database.delete_batch.assert_awaited_once_with("owner", "owner-batch")
+
+
+@pytest.mark.asyncio
+async def test_delete_all_rejects_cross_user_blob_path():
+    service = BatchService()
+    service.database = AsyncMock()
+    service.database.get_user_batches.return_value = [{"batch_id": "owner-batch"}]
+    service.database.get_batch_files.return_value = [{
+        "file_id": "owner-file", "blob_path": "victim/victim-batch/victim-file/source.sql",
+    }]
+    with patch("common.storage.blob_factory.BlobStorageFactory.get_storage", new_callable=AsyncMock) as storage:
+        with pytest.raises(RuntimeError, match="ownership"):
+            await service.delete_all_from_storage_cosmos("owner")
+        storage.return_value.delete_file.assert_not_awaited()
+    service.database.delete_file.assert_not_awaited()
+    service.database.delete_batch.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -723,14 +805,15 @@ async def test_get_file_report_ioerror(mock_batch_fromdb, mock_file_fromdb, mock
     mock_file_fromdb.return_value = MagicMock(dict=lambda: mock_file, batch_id=mock_file["batch_id"], translated_path="some/path")
     mock_batch_fromdb.return_value = MagicMock(dict=lambda: mock_batch)
     service.database.get_file.return_value = mock_file
-    service.database.get_batch_from_id.return_value = mock_batch
+    service.database.get_batch.return_value = mock_batch
     service.database.get_file_logs.return_value = mock_logs
 
     mock_storage = AsyncMock()
     mock_storage.get_file.side_effect = IOError("Boom")
     mock_get_storage.return_value = mock_storage
 
-    result = await service.get_file_report(file_id)
+    result = await service.get_file_report(file_id, "user1")
+    service.database.get_batch.assert_awaited_once_with("user1", str(mock_file["batch_id"]))
     assert result["translated_content"] == ""
 
 
