@@ -1,8 +1,10 @@
 import json
 from io import BytesIO
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from azure.core.exceptions import ResourceNotFoundError
 
+from common.services.batch_service import BatchService
 from common.storage.blob_azure import AzureBlobStorage
 
 
@@ -106,6 +108,43 @@ async def test_delete_file_exception(blob_storage, mock_blob_service):
     result = await blob_storage.delete_file("test_blob.txt")
 
     assert result is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,expected", [("BlobNotFound", True), ("ContainerNotFound", False), (None, False)])
+async def test_delete_file_not_found(blob_storage, mock_blob_service, code, expected):
+    _, _, client = mock_blob_service
+    error = ResourceNotFoundError(message="Not found")
+    if code is not None:
+        error.error_code = code
+    client.delete_blob.side_effect = error
+    result = await blob_storage.delete_file("test_blob.txt")
+    assert result is expected
+
+
+@pytest.mark.asyncio
+async def test_delete_all_retry_after_cosmos_failure(blob_storage, mock_blob_service):
+    _, _, client = mock_blob_service
+    error = ResourceNotFoundError(message="Already deleted")
+    error.error_code = "BlobNotFound"
+    client.delete_blob.side_effect = [None, error]
+    service = BatchService()
+    service.database = AsyncMock()
+    service.get_all_batches = AsyncMock(return_value=[{"batch_id": "batch"}])
+    service.database.get_batch.return_value = {"user_id": "owner"}
+    service.database.get_batch_files.return_value = [
+        {"file_id": "file", "blob_path": "owner/batch/file/source.sql"},
+    ]
+    service.database.delete_file.side_effect = [RuntimeError("Cosmos unavailable"), None]
+    with patch("common.services.batch_service.BlobStorageFactory.get_storage", new_callable=AsyncMock) as storage:
+        storage.return_value = blob_storage
+        with pytest.raises(RuntimeError, match="Cosmos unavailable"):
+            await service.delete_all_from_storage_cosmos("owner")
+        service.database.delete_batch.assert_not_awaited()
+        result = await service.delete_all_from_storage_cosmos("owner")
+    assert result["message"] == "All user data deleted successfully"
+    assert service.database.delete_file.await_count == 2
+    service.database.delete_batch.assert_awaited_once_with("owner", "batch")
 
 
 @pytest.mark.asyncio

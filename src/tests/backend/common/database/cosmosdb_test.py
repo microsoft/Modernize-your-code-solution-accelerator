@@ -980,6 +980,7 @@ async def test_delete_logs_exception(cosmos_db_client, mocker):
 
 @pytest.mark.asyncio
 async def test_delete_batch(cosmos_db_client, mocker):
+    mocker.patch.object(cosmos_db_client, "get_batch", return_value={"user_id": "owner"})
     user_id = str(uuid4())
     batch_id = str(uuid4())
 
@@ -994,7 +995,24 @@ async def test_delete_batch(cosmos_db_client, mocker):
 
 
 @pytest.mark.asyncio
+async def test_delete_operations_enforce_batch_owner(cosmos_db_client, mocker):
+    mocker.patch.object(cosmos_db_client, "get_batch", return_value=None)
+    mocker.patch.object(cosmos_db_client, "get_file", return_value={"batch_id": "victim-batch"})
+    cosmos_db_client.batch_container = AsyncMock()
+    cosmos_db_client.file_container = AsyncMock()
+    mocker.patch.object(cosmos_db_client, "delete_logs")
+    with pytest.raises(PermissionError):
+        await cosmos_db_client.delete_file("attacker", "victim-file")
+    with pytest.raises(PermissionError):
+        await cosmos_db_client.delete_batch("attacker", "victim-batch")
+    cosmos_db_client.delete_logs.assert_not_awaited()
+    cosmos_db_client.file_container.delete_item.assert_not_awaited()
+    cosmos_db_client.batch_container.delete_item.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_delete_batch_exception(cosmos_db_client, mocker):
+    mocker.patch.object(cosmos_db_client, "get_batch", return_value={"user_id": "owner"})
     user_id = f"user_{uuid4()}"
     batch_id = str(uuid4())
 
@@ -1031,6 +1049,8 @@ async def test_delete_batch_exception(cosmos_db_client, mocker):
 
 @pytest.mark.asyncio
 async def test_delete_file(cosmos_db_client, mocker):
+    mocker.patch.object(cosmos_db_client, "get_file", return_value={"batch_id": "batch"})
+    mocker.patch.object(cosmos_db_client, "get_batch", return_value={"user_id": "owner"})
     user_id = str(uuid4())
     file_id = str(uuid4())
 
@@ -1055,6 +1075,8 @@ async def test_delete_file(cosmos_db_client, mocker):
 
 @pytest.mark.asyncio
 async def test_delete_file_exception(cosmos_db_client, mocker):
+    mocker.patch.object(cosmos_db_client, "get_file", return_value={"batch_id": "batch"})
+    mocker.patch.object(cosmos_db_client, "get_batch", return_value={"user_id": "owner"})
     user_id = f"user_{uuid4()}"
     file_id = str(uuid4())
 

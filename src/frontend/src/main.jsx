@@ -13,6 +13,7 @@ const Main = () => {
   const [isConfigLoaded, setIsConfigLoaded] = useState(false);
   const [msalInstance, setMsalInstance] = useState(null);
   const toBoolean = (value) => {
+    if (typeof value === 'boolean') return value;
     if (typeof value !== 'string') {
       return false;
     }

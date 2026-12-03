@@ -8,6 +8,18 @@ targetScope = 'resourceGroup'
 @description('Required. A unique application/solution name for all resources in this deployment. This should be 3-16 characters long.')
 param solutionName string
 
+@maxLength(36)
+@description('Optional. Set by scripts/configure_auth.ps1 after provisioning. Backend fails closed until configured.')
+param entraTenantId string = ''
+
+@maxLength(36)
+@description('Optional. API registration client ID set by scripts/configure_auth.ps1.')
+param entraApiClientId string = ''
+
+@maxLength(36)
+@description('Optional. SPA registration client ID set by scripts/configure_auth.ps1.')
+param entraSpaClientId string = ''
+
 @maxLength(5)
 @description('Optional. A unique token for the solution. This is used to ensure resource names are unique for global resources. Defaults to a 5-character substring of the unique string generated from the subscription ID, resource group name, and solution name.')
 param solutionUniqueToken string = substring(uniqueString(subscription().id, resourceGroup().name, solutionName), 0, 5)
@@ -1000,6 +1012,14 @@ module containerAppBackend 'br/public:avm/res/app/container-app:0.22.0' = {
               value: cosmosDb.outputs.endpoint
             }
             {
+              name: 'ENTRA_TENANT_ID'
+              value: entraTenantId
+            }
+            {
+              name: 'ENTRA_API_CLIENT_ID'
+              value: entraApiClientId
+            }
+            {
               name: 'COSMOSDB_DATABASE'
               value: cosmosDb.outputs.databaseName
             }
@@ -1181,6 +1201,30 @@ module containerAppFrontend 'br/public:avm/res/app/container-app:0.22.0' = {
           {
             name: 'API_URL'
             value: 'https://${containerAppBackend.outputs.fqdn}'
+          }
+          {
+            name: 'ENABLE_AUTH'
+            value: 'true'
+          }
+          {
+            name: 'REACT_APP_MSAL_AUTH_CLIENTID'
+            value: entraSpaClientId
+          }
+          {
+            name: 'REACT_APP_MSAL_AUTH_AUTHORITY'
+            value: uri(environment().authentication.loginEndpoint, entraTenantId)
+          }
+          {
+            name: 'REACT_APP_MSAL_REDIRECT_URL'
+            value: '/'
+          }
+          {
+            name: 'REACT_APP_MSAL_POST_REDIRECT_URL'
+            value: '/'
+          }
+          {
+            name: 'REACT_APP_API_SCOPE'
+            value: 'api://${entraApiClientId}/access_as_user'
           }
           {
             name: 'APP_ENV'

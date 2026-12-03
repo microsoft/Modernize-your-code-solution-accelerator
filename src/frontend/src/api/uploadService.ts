@@ -13,7 +13,7 @@ export const uploadFiles = async (files: File[]): Promise<any[]> => {
     try {
       const apiUrl = getApiUrl();
       const response = await axios.post(`${apiUrl}/upload`, file, {
-        headers: headerBuilder({
+        headers: await headerBuilder({
           'Content-Type': 'multipart/form-data',
         })
       });

@@ -51,7 +51,8 @@ async def get_config():
         "REACT_APP_MSAL_POST_REDIRECT_URL": os.getenv(
             "REACT_APP_MSAL_POST_REDIRECT_URL", "Post Redirect URL not set"
         ),
-        "ENABLE_AUTH": os.getenv("ENABLE_AUTH", "false"),
+        "ENABLE_AUTH": os.getenv("ENABLE_AUTH", "true"),
+        "REACT_APP_API_SCOPE": os.getenv("REACT_APP_API_SCOPE", ""),
     }
     return config
 

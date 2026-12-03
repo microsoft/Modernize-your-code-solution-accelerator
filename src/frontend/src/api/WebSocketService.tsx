@@ -1,4 +1,4 @@
-import { getApiUrl } from '../api/config';
+import { getApiUrl, getAccessToken } from '../api/config';
 
 // WebSocketService.ts
 type EventHandler = (data: any) => void;
@@ -6,8 +6,13 @@ type EventHandler = (data: any) => void;
 class WebSocketService {
   private socket: WebSocket | null = null;
   private eventHandlers: Record<string, EventHandler[]> = {};
+  private connectAttempt = 0;
 
-  connect(batch_id: string): void {
+  async connect(batch_id: string): Promise<void> {
+    if (this.socket) return;
+    const attempt = ++this.connectAttempt;
+    const token = await getAccessToken();
+    if (attempt !== this.connectAttempt) return;
     let apiUrl = getApiUrl();
     console.log('API URL: websocket', apiUrl);
     if (apiUrl) {
@@ -17,7 +22,9 @@ class WebSocketService {
     }
     console.log('Connecting to WebSocket:', apiUrl);
     if (this.socket) return; // Prevent duplicate connections
-    this.socket = new WebSocket(`${apiUrl}/socket/${batch_id}`);
+    // Authenticate in the handshake without putting credentials in the URL.
+    this.socket = new WebSocket(`${apiUrl}/socket/${batch_id}`, ['access_token', token]);
+    const socket = this.socket;
 
     this.socket.onopen = () => {
       console.log('WebSocket connection opened.');
@@ -41,11 +48,12 @@ class WebSocketService {
     this.socket.onclose = (event: CloseEvent) => {
       console.log('WebSocket closed:', event);
       this._emit('close', event);
-      this.socket = null;
+      if (this.socket === socket) this.socket = null;
     };
   }
 
   disconnect(): void {
+    ++this.connectAttempt;
     if (this.socket) {
       this.socket.close();
       this.socket = null;

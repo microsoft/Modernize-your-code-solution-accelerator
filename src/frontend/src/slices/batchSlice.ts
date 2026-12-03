@@ -12,7 +12,7 @@ export const deleteBatch = createAsyncThunk<
   async ({ batchId, headers }: { batchId: string; headers?: Record<string, string> | null }, { rejectWithValue }) => {
     try {
       const apiUrl = getApiUrl();
-      const response = await axios.delete(`${apiUrl}/delete-batch/${batchId}`, { headers: headerBuilder(headers) });
+      const response = await axios.delete(`${apiUrl}/delete-batch/${batchId}`, { headers: await headerBuilder(headers) });
       return response.data;
     } catch (error: any) {
       return rejectWithValue(error.response?.data || 'Failed to delete batch');
@@ -25,7 +25,7 @@ export const deleteFileFromBatch = createAsyncThunk(
   async (fileId: string, { rejectWithValue }) => {
     try {
       const apiUrl = getApiUrl();
-      const response = await axios.delete(`${apiUrl}/delete-file/${fileId}`, { headers: headerBuilder({}) });
+      const response = await axios.delete(`${apiUrl}/delete-file/${fileId}`, { headers: await headerBuilder({}) });
 
       // Return the response data
       return response.data;
@@ -50,7 +50,7 @@ export const uploadFile = createAsyncThunk('/upload', // Updated action name
       //formData.append("file_uuid", payload.uuid);
       const apiUrl = getApiUrl();
       const response = await axios.post(`${apiUrl}/upload`, formData, {
-        headers: headerBuilder({
+        headers: await headerBuilder({
           "Content-Type": "multipart/form-data"
         })
       });
@@ -120,7 +120,7 @@ export const startProcessing = createAsyncThunk(
         translate_to: payload.translateTo, // Either "sql" or "postgress"
       };
       const apiUrl = getApiUrl();
-      const response = await axios.post(`${apiUrl}/start-processing`, requestData, { headers: headerBuilder({}) });
+      const response = await axios.post(`${apiUrl}/start-processing`, requestData, { headers: await headerBuilder({}) });
 
       const data = response.data
 
@@ -142,7 +142,7 @@ export const fetchBatchHistory = createAsyncThunk(
     try {
       const apiUrl = getApiUrl();
 
-      const response = await axios.get(`${apiUrl}/batch-history`, { headers: headerBuilder(headers) });
+      const response = await axios.get(`${apiUrl}/batch-history`, { headers: await headerBuilder(headers) });
       return response.data;
     } catch (error) {
       if (error.response && error.response.status === 404) {
@@ -158,7 +158,7 @@ export const deleteAllBatches = createAsyncThunk(
   async ({ headers }: { headers: Record<string, string> }, { rejectWithValue }) => {
     try {
       const apiUrl = getApiUrl();
-      const response = await axios.delete(`${apiUrl}/delete_all`, { headers: headerBuilder(headers) });
+      const response = await axios.delete(`${apiUrl}/delete_all`, { headers: await headerBuilder(headers) });
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data || "Failed to delete all batch history");

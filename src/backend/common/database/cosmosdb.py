@@ -303,6 +303,9 @@ class CosmosDBClient(DatabaseBase):
             raise
 
     async def delete_batch(self, user_id: str, batch_id: str) -> None:
+        if not await self.get_batch(user_id, str(batch_id)):
+            self.logger.warning("Refusing to delete a batch not owned by user")
+            raise PermissionError("Batch not found or not owned by user")
         try:
             # Deleting the batch from the batch container
             try:
@@ -319,6 +322,10 @@ class CosmosDBClient(DatabaseBase):
 
     async def delete_file(self, user_id: str, file_id: str) -> None:
         """Delete all log entries and the file associated with the given file_id."""
+        file = await self.get_file(str(file_id))
+        if not file or not await self.get_batch(user_id, str(file["batch_id"])):
+            self.logger.warning("Refusing to delete a file not owned by user")
+            raise PermissionError("File not found or not owned by user")
         try:
             await self.delete_logs(file_id)
             # Now delete the file entry
